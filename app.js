@@ -334,6 +334,7 @@
   // Board geometry & card fitting (guarantees zero overlap & zero scrolling on any viewport)
   function fitCardsToSlots() {
     if (activeScreen !== 'game' || cardEntries.length === 0) return;
+    boardEl.style.overflow = 'hidden';
 
     const cs = getComputedStyle(boardEl);
     const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
@@ -502,6 +503,7 @@
 
     boardEl.appendChild(fragment);
     showScreen('game');
+    fitCardsToSlots();
 
     requestAnimationFrame(() => {
       fitCardsToSlots();
@@ -722,6 +724,12 @@
   window.addEventListener('orientationchange', () => {
     setTimeout(fitCardsToSlots, 120);
   });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      requestAnimationFrame(fitCardsToSlots);
+    });
+  }
 
   // Live menu clock
   function updateMenuClock() {

@@ -23,6 +23,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg-menu);
   color: var(--text-main);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -321,6 +322,12 @@ body {
 
 /* Game screen & HUD */
 .game-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+  overscroll-behavior: none;
   display: flex;
   flex-direction: column;
   background: var(--bg-board);
@@ -415,10 +422,9 @@ body {
 
 /* Single pure white board (no split, never scrolls) */
 .board {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-height: 0;
   width: 100%;
-  height: 100%;
   overflow: hidden;
   background: #ffffff;
   display: grid;
@@ -521,12 +527,12 @@ body {
   pointer-events: none;
 }
 
-/* Full-screen penalty overlay (85% black, blocks all clicks for 4s) */
+/* Full-screen penalty overlay (97% black, blocks all clicks for 4s) */
 .penalty-overlay {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(0, 0, 0, 0.97);
   display: flex;
   align-items: center;
   justify-content: center;
