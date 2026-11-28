@@ -1,0 +1,691 @@
+(() => {
+  'use strict';
+
+  const PHOTOS = window.PHOTOS || [];
+  const TOTAL_PAIRS = 20;
+  const PENALTY_MS = 4000;
+  const WRONG_DARK_MS = 850;
+
+  // Screens
+  const menuScreen = document.getElementById('menu-screen');
+  const countdownScreen = document.getElementById('countdown-screen');
+  const gameScreen = document.getElementById('game-screen');
+  const winScreen = document.getElementById('win-screen');
+
+  // Menu elements
+  const quickStartBtn = document.getElementById('quick-start-btn');
+  const seedInput = document.getElementById('seed-input');
+  const timerToggle = document.getElementById('timer-toggle');
+  const timerPanel = document.getElementById('timer-panel');
+  const startTimeInput = document.getElementById('start-time-input');
+  const menuClockEl = document.getElementById('menu-clock');
+  const timeErrorEl = document.getElementById('time-error');
+  const codeErrorEl = document.getElementById('code-error');
+  const seededStartBtn = document.getElementById('seeded-start-btn');
+  const chipBtns = document.querySelectorAll('.chip-btn');
+
+  // Countdown elements
+  const countdownTargetEl = document.getElementById('countdown-target-time');
+  const countdownRemainingEl = document.getElementById('countdown-remaining');
+  const countdownClockEl = document.getElementById('countdown-clock');
+  const countdownSeedRow = document.getElementById('countdown-seed-row');
+  const countdownSeedText = document.getElementById('countdown-seed-text');
+  const preloadStatusEl = document.getElementById('preload-status');
+  const cancelCountdownBtn = document.getElementById('cancel-countdown-btn');
+
+  // Game HUD & Board
+  const menuBtn = document.getElementById('menu-btn');
+  const progressBadge = document.getElementById('progress-badge');
+  const timerDisplay = document.getElementById('timer-display');
+  const penaltyToast = document.getElementById('penalty-toast');
+  const errorsBadge = document.getElementById('errors-badge');
+  const seedBadge = document.getElementById('seed-badge');
+  const layoutToggleBtn = document.getElementById('layout-toggle-btn');
+  const restartBtn = document.getElementById('restart-btn');
+  const boardEl = document.getElementById('board');
+
+  // Win elements
+  const winTotalTimeEl = document.getElementById('win-total-time');
+  const winRawTimeEl = document.getElementById('win-raw-time');
+  const winPenaltyInfoEl = document.getElementById('win-penalty-info');
+  const winSeedValueEl = document.getElementById('win-seed-value');
+  const copySeedBtn = document.getElementById('copy-seed-btn');
+  const playAgainBtn = document.getElementById('play-again-btn');
+  const winMenuBtn = document.getElementById('win-menu-btn');
+
+  // Deterministic PRNG: cyrb128 + sfc32
+  function normalizeSeed(str) {
+    return String(str || '').trim().toLowerCase();
+  }
+
+  function cyrb128(str) {
+    let h1 = 1779033703;
+    let h2 = 3144134277;
+    let h3 = 1013904242;
+    let h4 = 2773480762;
+    for (let i = 0; i < str.length; i++) {
+      const k = str.charCodeAt(i);
+      h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+      h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+      h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+      h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+    }
+    h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+    h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+    h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+    h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+    return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+  }
+
+  function sfc32(a, b, c, d) {
+    return function () {
+      a >>>= 0;
+      b >>>= 0;
+      c >>>= 0;
+      d >>>= 0;
+      let t = (a + b) | 0;
+      a = b ^ (b >>> 9);
+      b = (c + (c << 3)) | 0;
+      c = (c << 21) | (c >>> 11);
+      d = (d + 1) | 0;
+      t = (t + d) | 0;
+      c = (c + t) | 0;
+      return (t >>> 0) / 4294967296;
+    };
+  }
+
+  function createRng(seedStr) {
+    const [a, b, c, d] = cyrb128(normalizeSeed(seedStr));
+    return sfc32(a, b, c, d);
+  }
+
+  function shuffleDeterministic(items, rng) {
+    const arr = items.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function generateRandomSeed() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const buf = new Uint32Array(2);
+      window.crypto.getRandomValues(buf);
+      return `${buf[0].toString(36)}-${buf[1].toString(36)}`;
+    }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  // Time formatting helpers
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function formatClock(date) {
+    return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+  }
+
+  function formatElapsed(ms) {
+    const safeMs = Math.max(0, ms);
+    const totalTenths = Math.floor(safeMs / 100);
+    const tenths = totalTenths % 10;
+    const totalSec = Math.floor(totalTenths / 10);
+    const sec = totalSec % 60;
+    const min = Math.floor(totalSec / 60);
+    return `${pad2(min)}:${pad2(sec)}.${tenths}`;
+  }
+
+  function formatCountdown(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const min = Math.floor((totalSec % 3600) / 60);
+    const sec = totalSec % 60;
+    if (hrs > 0) {
+      return `${pad2(hrs)}:${pad2(min)}:${pad2(sec)}`;
+    }
+    return `${pad2(min)}:${pad2(sec)}`;
+  }
+
+  // State
+  let activeScreen = 'menu';
+  let currentSeedDisplay = '';
+  let isCustomSeed = false;
+  let cardEntries = [];
+  let selectedEntry = null;
+  let matchedPairs = 0;
+  let errorCount = 0;
+  let penaltyMs = 0;
+  let startPerf = 0;
+  let rafTimerId = 0;
+  let countdownIntervalId = 0;
+  let penaltyToastTimeoutId = 0;
+  let winTimeoutId = 0;
+  let loadedImagesCount = 0;
+
+  // Preload all 40 images
+  function preloadAllImages() {
+    if (!PHOTOS.length) return;
+    loadedImagesCount = 0;
+    updatePreloadStatus();
+    PHOTOS.forEach((photo) => {
+      const img = new Image();
+      const done = () => {
+        loadedImagesCount += 1;
+        updatePreloadStatus();
+      };
+      img.onload = done;
+      img.onerror = done;
+      img.src = photo.src;
+    });
+  }
+
+  function updatePreloadStatus() {
+    if (loadedImagesCount >= PHOTOS.length && PHOTOS.length > 0) {
+      preloadStatusEl.textContent = `Alle ${PHOTOS.length} Bilder geladen \u2713`;
+    } else {
+      preloadStatusEl.textContent = `Bilder werden geladen (${loadedImagesCount}/${PHOTOS.length})\u2026`;
+    }
+  }
+
+  function showScreen(name) {
+    activeScreen = name;
+    menuScreen.classList.toggle('hidden', name !== 'menu');
+    countdownScreen.classList.toggle('hidden', name !== 'countdown');
+    gameScreen.classList.toggle('hidden', name !== 'game');
+    winScreen.classList.toggle('hidden', name !== 'win');
+  }
+
+  // Menu clock & default start time
+  function setDefaultStartTime(offsetMinutes) {
+    const now = new Date();
+    const target = new Date(now.getTime() + offsetMinutes * 60 * 1000);
+    target.setSeconds(0, 0);
+    if (target.getTime() <= now.getTime()) {
+      target.setMinutes(target.getMinutes() + 1);
+    }
+    startTimeInput.value = formatClock(target);
+    timeErrorEl.classList.add('hidden');
+  }
+
+  function updateSeededStartBtnLabel() {
+    const hasSeed = normalizeSeed(seedInput.value).length > 0;
+    const hasTimer = timerToggle.checked;
+    if (hasTimer && hasSeed) {
+      seededStartBtn.textContent = 'Mit Code & Timer starten';
+    } else if (hasTimer) {
+      seededStartBtn.textContent = 'Timer starten';
+    } else {
+      seededStartBtn.textContent = 'Mit Code spielen';
+    }
+  }
+
+  function parseTargetTime(value) {
+    const trimmed = String(value || '').trim();
+    const parts = trimmed.split(':');
+    if (parts.length < 2 || parts.length > 3) return null;
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    const s = parts.length === 3 ? Number(parts[2]) : 0;
+    if (
+      !Number.isInteger(h) || !Number.isInteger(m) || !Number.isInteger(s) ||
+      h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59
+    ) {
+      return null;
+    }
+    const target = new Date();
+    target.setHours(h, m, s, 0);
+    return target;
+  }
+
+  // Countdown flow
+  function stopCountdown() {
+    if (countdownIntervalId) {
+      clearInterval(countdownIntervalId);
+      countdownIntervalId = 0;
+    }
+  }
+
+  function startCountdown(targetDate, seedText, customSeedFlag) {
+    stopCountdown();
+    showScreen('countdown');
+    countdownTargetEl.textContent = formatClock(targetDate);
+
+    if (customSeedFlag && seedText) {
+      countdownSeedText.textContent = seedText;
+      countdownSeedRow.classList.remove('hidden');
+    } else {
+      countdownSeedRow.classList.add('hidden');
+    }
+
+    const tick = () => {
+      const now = Date.now();
+      const diff = targetDate.getTime() - now;
+      countdownClockEl.textContent = formatClock(new Date(now));
+
+      if (diff <= 0) {
+        stopCountdown();
+        const finalSeed = customSeedFlag && seedText ? seedText : generateRandomSeed();
+        startGame(finalSeed, customSeedFlag && Boolean(seedText));
+        return;
+      }
+
+      const secLeft = Math.ceil(diff / 1000);
+      if (secLeft <= 3) {
+        countdownRemainingEl.textContent = String(secLeft);
+        countdownRemainingEl.classList.add('final-seconds');
+      } else {
+        countdownRemainingEl.textContent = formatCountdown(diff);
+        countdownRemainingEl.classList.remove('final-seconds');
+      }
+    };
+
+    tick();
+    countdownIntervalId = setInterval(tick, 100);
+  }
+
+  // Board geometry & card fitting (guarantees zero overlap on any viewport)
+  function fitCardsToSlots() {
+    if (activeScreen !== 'game') return;
+    for (let i = 0; i < cardEntries.length; i++) {
+      const entry = cardEntries[i];
+      const slot = entry.slot;
+      const card = entry.card;
+      const slotW = slot.clientWidth;
+      const slotH = slot.clientHeight;
+      if (slotW <= 0 || slotH <= 0) continue;
+
+      const ar = entry.photo.w / entry.photo.h;
+      const rad = (Math.abs(entry.angleDeg) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+
+      const maxHByW = (slotW * 0.88) / (ar * cos + sin);
+      const maxHByH = (slotH * 0.88) / (ar * sin + cos);
+      const h = Math.max(22, Math.floor(Math.min(maxHByW, maxHByH)));
+      const w = Math.max(18, Math.floor(h * ar));
+
+      const rotW = w * cos + h * sin;
+      const rotH = w * sin + h * cos;
+      const maxJx = Math.max(0, (slotW - rotW) * 0.35);
+      const maxJy = Math.max(0, (slotH - rotH) * 0.35);
+      const tx = (entry.jx * maxJx).toFixed(1);
+      const ty = (entry.jy * maxJy).toFixed(1);
+
+      card.style.width = `${w}px`;
+      card.style.height = `${h}px`;
+      card.style.setProperty('--tx', `${tx}px`);
+      card.style.setProperty('--ty', `${ty}px`);
+      card.style.setProperty('--rot', `${entry.angleDeg.toFixed(2)}deg`);
+    }
+  }
+
+  const boardResizeObserver = new ResizeObserver(() => {
+    fitCardsToSlots();
+  });
+  boardResizeObserver.observe(boardEl);
+
+  // Game lifecycle
+  function stopGameLoop() {
+    if (rafTimerId) {
+      cancelAnimationFrame(rafTimerId);
+      rafTimerId = 0;
+    }
+    if (winTimeoutId) {
+      clearTimeout(winTimeoutId);
+      winTimeoutId = 0;
+    }
+    if (penaltyToastTimeoutId) {
+      clearTimeout(penaltyToastTimeoutId);
+      penaltyToastTimeoutId = 0;
+    }
+  }
+
+  function updateHudTimer() {
+    if (activeScreen !== 'game') return;
+    const elapsed = (performance.now() - startPerf) + penaltyMs;
+    timerDisplay.textContent = formatElapsed(elapsed);
+    rafTimerId = requestAnimationFrame(updateHudTimer);
+  }
+
+  function startGame(seedText, customFlag) {
+    stopCountdown();
+    stopGameLoop();
+
+    currentSeedDisplay = seedText;
+    isCustomSeed = customFlag;
+    selectedEntry = null;
+    matchedPairs = 0;
+    errorCount = 0;
+    penaltyMs = 0;
+
+    progressBadge.textContent = `0 / ${TOTAL_PAIRS}`;
+    errorsBadge.textContent = 'Fehler: 0';
+    errorsBadge.classList.add('hidden');
+    penaltyToast.classList.add('hidden');
+
+    if (isCustomSeed && currentSeedDisplay) {
+      seedBadge.textContent = `Code: ${currentSeedDisplay}`;
+      seedBadge.classList.remove('hidden');
+    } else {
+      seedBadge.classList.add('hidden');
+    }
+
+    const rng = createRng(currentSeedDisplay);
+    const shuffled = shuffleDeterministic(PHOTOS, rng);
+
+    boardEl.innerHTML = '';
+    boardEl.scrollTop = 0;
+    cardEntries = [];
+
+    const fragment = document.createDocumentFragment();
+
+    for (let i = 0; i < shuffled.length; i++) {
+      const photo = shuffled[i];
+      const sign = rng() < 0.5 ? -1 : 1;
+      const angleDeg = sign * (2.0 + rng() * 7.0); // ±2° to ±9°, never upside down
+      const jx = rng() * 2 - 1;
+      const jy = rng() * 2 - 1;
+
+      const slot = document.createElement('div');
+      slot.className = 'photo-slot';
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'photo-card';
+      card.dataset.id = String(photo.id);
+      card.dataset.pair = String(photo.pair);
+      card.dataset.angle = angleDeg.toFixed(2);
+      card.setAttribute('aria-label', `Foto ${i + 1}`);
+
+      const img = document.createElement('img');
+      img.src = photo.src;
+      img.alt = `Foto ${i + 1}`;
+      img.draggable = false;
+
+      const overlay = document.createElement('div');
+      overlay.className = 'dark-overlay';
+      overlay.textContent = '+4s';
+
+      card.appendChild(img);
+      card.appendChild(overlay);
+      slot.appendChild(card);
+      fragment.appendChild(slot);
+
+      const entry = {
+        photo,
+        slot,
+        card,
+        angleDeg,
+        jx,
+        jy,
+        matched: false,
+        wrongTimeoutId: 0,
+      };
+
+      card.addEventListener('click', () => handleCardClick(entry));
+      cardEntries.push(entry);
+    }
+
+    boardEl.appendChild(fragment);
+    showScreen('game');
+
+    requestAnimationFrame(() => {
+      fitCardsToSlots();
+    });
+
+    startPerf = performance.now();
+    timerDisplay.textContent = '00:00.0';
+    rafTimerId = requestAnimationFrame(updateHudTimer);
+  }
+
+  function triggerPenaltyFeedback(wrongEntry) {
+    penaltyMs += PENALTY_MS;
+    errorCount += 1;
+
+    errorsBadge.textContent = `Fehler: ${errorCount}`;
+    errorsBadge.classList.remove('hidden');
+
+    penaltyToast.classList.remove('hidden');
+    penaltyToast.style.animation = 'none';
+    // Force reflow so animation retriggers
+    void penaltyToast.offsetWidth;
+    penaltyToast.style.animation = '';
+
+    if (penaltyToastTimeoutId) clearTimeout(penaltyToastTimeoutId);
+    penaltyToastTimeoutId = setTimeout(() => {
+      penaltyToast.classList.add('hidden');
+    }, 1000);
+
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(45);
+      } catch (_) {
+        // ignore vibration errors
+      }
+    }
+
+    if (wrongEntry.wrongTimeoutId) {
+      clearTimeout(wrongEntry.wrongTimeoutId);
+    }
+    wrongEntry.card.classList.add('wrong-dark');
+    wrongEntry.wrongTimeoutId = setTimeout(() => {
+      wrongEntry.card.classList.remove('wrong-dark');
+      wrongEntry.wrongTimeoutId = 0;
+    }, WRONG_DARK_MS);
+  }
+
+  function handleCardClick(entry) {
+    if (activeScreen !== 'game') return;
+    if (entry.matched) return;
+    if (entry.card.classList.contains('wrong-dark')) return;
+
+    // Deselect if clicking same selected card
+    if (selectedEntry === entry) {
+      entry.card.classList.remove('selected');
+      selectedEntry = null;
+      return;
+    }
+
+    // First selection
+    if (!selectedEntry) {
+      selectedEntry = entry;
+      entry.card.classList.add('selected');
+      return;
+    }
+
+    // Second selection
+    const first = selectedEntry;
+    const second = entry;
+    first.card.classList.remove('selected');
+    selectedEntry = null;
+
+    if (first.photo.pair === second.photo.pair) {
+      first.matched = true;
+      second.matched = true;
+      matchedPairs += 1;
+      progressBadge.textContent = `${matchedPairs} / ${TOTAL_PAIRS}`;
+
+      first.card.classList.add('matched');
+      second.card.classList.add('matched');
+      setTimeout(() => {
+        first.card.classList.add('gone');
+        second.card.classList.add('gone');
+      }, 260);
+
+      if (matchedPairs === TOTAL_PAIRS) {
+        const rawMs = performance.now() - startPerf;
+        const totalMs = rawMs + penaltyMs;
+        cancelAnimationFrame(rafTimerId);
+        rafTimerId = 0;
+        timerDisplay.textContent = formatElapsed(totalMs);
+
+        winTimeoutId = setTimeout(() => {
+          showWinScreen(rawMs, totalMs);
+        }, 320);
+      }
+    } else {
+      triggerPenaltyFeedback(second);
+    }
+  }
+
+  function showWinScreen(rawMs, totalMs) {
+    winTotalTimeEl.textContent = formatElapsed(totalMs);
+    winRawTimeEl.textContent = formatElapsed(rawMs);
+    winPenaltyInfoEl.textContent = `${errorCount} × 4s = +${errorCount * 4}s`;
+
+    if (isCustomSeed && currentSeedDisplay) {
+      winSeedValueEl.textContent = currentSeedDisplay;
+      copySeedBtn.classList.remove('hidden');
+      copySeedBtn.textContent = 'Kopieren';
+    } else {
+      winSeedValueEl.textContent = 'Zufällig';
+      copySeedBtn.classList.add('hidden');
+    }
+
+    showScreen('win');
+  }
+
+  // Event listeners
+  quickStartBtn.addEventListener('click', () => {
+    startGame(generateRandomSeed(), false);
+  });
+
+  seedInput.addEventListener('input', () => {
+    codeErrorEl.classList.add('hidden');
+    updateSeededStartBtnLabel();
+  });
+
+  timerToggle.addEventListener('change', () => {
+    const enabled = timerToggle.checked;
+    timerPanel.classList.toggle('hidden', !enabled);
+    if (enabled && !startTimeInput.value) {
+      setDefaultStartTime(1);
+    }
+    timeErrorEl.classList.add('hidden');
+    codeErrorEl.classList.add('hidden');
+    updateSeededStartBtnLabel();
+  });
+
+  chipBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mins = Number(btn.dataset.offsetMin || '1');
+      setDefaultStartTime(mins);
+    });
+  });
+
+  startTimeInput.addEventListener('input', () => {
+    timeErrorEl.classList.add('hidden');
+  });
+
+  seededStartBtn.addEventListener('click', () => {
+    const rawSeed = seedInput.value.trim();
+    const hasSeed = normalizeSeed(rawSeed).length > 0;
+    const useTimer = timerToggle.checked;
+    codeErrorEl.classList.add('hidden');
+    timeErrorEl.classList.add('hidden');
+
+    if (!useTimer && !hasSeed) {
+      seedInput.focus();
+      codeErrorEl.textContent = 'Bitte einen Code eingeben oder „Sofort spielen“ wählen.';
+      codeErrorEl.classList.remove('hidden');
+      seedInput.style.borderColor = '#dc2626';
+      setTimeout(() => {
+        seedInput.style.borderColor = '';
+      }, 1200);
+      return;
+    }
+
+    if (useTimer) {
+      const target = parseTargetTime(startTimeInput.value);
+      if (!target) {
+        timeErrorEl.textContent = 'Bitte eine gültige Start-Uhrzeit eingeben.';
+        timeErrorEl.classList.remove('hidden');
+        return;
+      }
+      if (target.getTime() <= Date.now()) {
+        timeErrorEl.textContent = 'Diese Uhrzeit liegt in der Vergangenheit.';
+        timeErrorEl.classList.remove('hidden');
+        return;
+      }
+      startCountdown(target, rawSeed, hasSeed);
+    } else {
+      startGame(rawSeed, true);
+    }
+  });
+
+  cancelCountdownBtn.addEventListener('click', () => {
+    stopCountdown();
+    showScreen('menu');
+  });
+
+  menuBtn.addEventListener('click', () => {
+    stopGameLoop();
+    showScreen('menu');
+  });
+
+  restartBtn.addEventListener('click', () => {
+    const nextSeed = isCustomSeed ? currentSeedDisplay : generateRandomSeed();
+    startGame(nextSeed, isCustomSeed);
+  });
+
+  layoutToggleBtn.addEventListener('click', () => {
+    const compact = document.body.classList.toggle('mobile-compact');
+    layoutToggleBtn.classList.toggle('active', compact);
+    layoutToggleBtn.textContent = compact ? 'Groß' : 'Alle 40';
+    requestAnimationFrame(() => {
+      fitCardsToSlots();
+    });
+  });
+
+  playAgainBtn.addEventListener('click', () => {
+    const nextSeed = isCustomSeed ? currentSeedDisplay : generateRandomSeed();
+    startGame(nextSeed, isCustomSeed);
+  });
+
+  winMenuBtn.addEventListener('click', () => {
+    showScreen('menu');
+  });
+
+  copySeedBtn.addEventListener('click', async () => {
+    if (!currentSeedDisplay) return;
+    try {
+      await navigator.clipboard.writeText(currentSeedDisplay);
+      copySeedBtn.textContent = 'Kopiert!';
+    } catch (_) {
+      copySeedBtn.textContent = currentSeedDisplay;
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    requestAnimationFrame(fitCardsToSlots);
+  });
+
+  window.addEventListener('orientationchange', () => {
+    setTimeout(fitCardsToSlots, 120);
+  });
+
+  // Live menu clock
+  function updateMenuClock() {
+    menuClockEl.textContent = formatClock(new Date());
+  }
+  updateMenuClock();
+  setInterval(updateMenuClock, 500);
+
+  // Read optional ?seed=...&start=HH:MM:SS URL params
+  const params = new URLSearchParams(window.location.search);
+  const urlSeed = params.get('seed');
+  const urlStart = params.get('start');
+  if (urlSeed) {
+    seedInput.value = urlSeed;
+  }
+  if (urlStart) {
+    timerToggle.checked = true;
+    timerPanel.classList.remove('hidden');
+    startTimeInput.value = urlStart;
+  }
+  updateSeededStartBtnLabel();
+  preloadAllImages();
+})();

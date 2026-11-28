@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Foto-Paare</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 1. Startmenü -->
+  <main id="menu-screen" class="screen center-screen">
+    <div class="card menu-card">
+      <header class="menu-header">
+        <h1>Foto-Paare</h1>
+        <p class="subtitle">Finde alle 20 zusammengehörigen Paare auf der Spielfläche. Falscher Klick = +4s Strafe.</p>
+      </header>
+
+      <section class="menu-section">
+        <button type="button" id="quick-start-btn" class="btn btn-primary btn-large">
+          Sofort spielen
+        </button>
+      </section>
+
+      <div class="divider-label"><span>oder mit Code / Startzeit</span></div>
+
+      <section class="menu-section form-section">
+        <label class="field-label" for="seed-input">Wort oder Zahl für gleiche Anordnung</label>
+        <input
+          type="text"
+          id="seed-input"
+          class="text-input"
+          placeholder="z. B. Sommer oder 42"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+        >
+        <p class="field-hint">Gleicher Code = gleiche zufällige Anordnung (Groß-/Kleinschreibung egal)</p>
+
+        <label class="toggle-row" for="timer-toggle">
+          <input type="checkbox" id="timer-toggle">
+          <span>Startzeit festlegen (Timer)</span>
+        </label>
+
+        <div id="timer-panel" class="timer-panel hidden">
+          <div class="time-input-row">
+            <label class="field-label" for="start-time-input">Start-Uhrzeit</label>
+            <input type="time" id="start-time-input" step="1" class="text-input time-input">
+          </div>
+          <div class="quick-chips">
+            <button type="button" class="chip-btn" data-offset-min="1">+1 Min</button>
+            <button type="button" class="chip-btn" data-offset-min="2">+2 Min</button>
+            <button type="button" class="chip-btn" data-offset-min="5">+5 Min</button>
+          </div>
+          <div class="clock-readout">
+            Aktuelle Uhrzeit: <strong id="menu-clock">--:--:--</strong>
+          </div>
+          <p id="time-error" class="error-text hidden" role="alert"></p>
+        </div>
+
+        <p id="code-error" class="error-text hidden" role="alert"></p>
+        <button type="button" id="seeded-start-btn" class="btn btn-secondary btn-large">
+          Mit Code spielen
+        </button>
+      </section>
+    </div>
+  </main>
+
+  <!-- 2. Countdown-Bildschirm -->
+  <section id="countdown-screen" class="screen center-screen hidden">
+    <div class="card countdown-card">
+      <p class="countdown-kicker">Spiel startet automatisch</p>
+      <div class="target-time-badge">Start um <strong id="countdown-target-time">--:--:--</strong></div>
+      <div id="countdown-remaining" class="countdown-digits">00:00</div>
+      <div class="clock-readout">Aktuelle Uhrzeit: <span id="countdown-clock">--:--:--</span></div>
+      <div id="countdown-seed-row" class="countdown-meta hidden">
+        Code: <strong id="countdown-seed-text"></strong>
+      </div>
+      <div id="preload-status" class="preload-status">Bilder werden geladen…</div>
+      <button type="button" id="cancel-countdown-btn" class="btn btn-outline">Abbrechen</button>
+    </div>
+  </section>
+
+  <!-- 3. Spielfeld -->
+  <section id="game-screen" class="screen game-screen hidden">
+    <header id="hud" class="hud">
+      <div class="hud-left">
+        <button type="button" id="menu-btn" class="hud-btn">Menü</button>
+        <span id="progress-badge" class="hud-pill">0 / 20</span>
+      </div>
+      <div class="hud-center">
+        <span id="timer-display" class="timer-display">00:00.0</span>
+        <span id="penalty-toast" class="penalty-toast hidden">+4s</span>
+        <span id="errors-badge" class="errors-badge hidden">Fehler: 0</span>
+      </div>
+      <div class="hud-right">
+        <span id="seed-badge" class="hud-pill seed-pill hidden"></span>
+        <button type="button" id="layout-toggle-btn" class="hud-btn mobile-only-btn" title="Ansicht umschalten">Alle 40</button>
+        <button type="button" id="restart-btn" class="hud-btn">Neu</button>
+      </div>
+    </header>
+
+    <main id="board" class="board" aria-label="Spielfläche mit 40 Fotos"></main>
+  </section>
+
+  <!-- 4. Ziel / Ergebnis -->
+  <section id="win-screen" class="screen center-screen hidden">
+    <div class="card win-card">
+      <div class="win-badge">Alle 20 Paare gefunden</div>
+      <h2>Geschafft!</h2>
+      <div id="win-total-time" class="win-time">00:00.0</div>
+
+      <dl class="win-stats">
+        <div class="stat-row">
+          <dt>Reine Zeit</dt>
+          <dd id="win-raw-time">00:00.0</dd>
+        </div>
+        <div class="stat-row">
+          <dt>Strafe</dt>
+          <dd id="win-penalty-info">0 × 4s = +0s</dd>
+        </div>
+        <div class="stat-row">
+          <dt>Code</dt>
+          <dd id="win-seed-info" class="stat-seed">
+            <span id="win-seed-value">-</span>
+            <button type="button" id="copy-seed-btn" class="mini-copy-btn hidden">Kopieren</button>
+          </dd>
+        </div>
+      </dl>
+
+      <div class="win-actions">
+        <button type="button" id="play-again-btn" class="btn btn-primary btn-large">Nochmal spielen</button>
+        <button type="button" id="win-menu-btn" class="btn btn-outline btn-large">Zum Menü</button>
+      </div>
+    </div>
+  </section>
+
+  <script src="photos.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
