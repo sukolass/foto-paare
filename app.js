@@ -38,7 +38,6 @@
   const timerDisplay = document.getElementById('timer-display');
   const errorsBadge = document.getElementById('errors-badge');
   const seedBadge = document.getElementById('seed-badge');
-  const layoutToggleBtn = document.getElementById('layout-toggle-btn');
   const restartBtn = document.getElementById('restart-btn');
   const boardEl = document.getElementById('board');
 
@@ -289,31 +288,90 @@
     countdownIntervalId = setInterval(tick, 100);
   }
 
-  // Board geometry & card fitting (guarantees zero overlap on any viewport)
+  const CANDIDATE_GRIDS = [
+    [4, 10],
+    [5, 8],
+    [6, 7],
+    [7, 6],
+    [8, 5],
+    [10, 4],
+  ];
+
+  function chooseBestGrid(innerW, innerH, gapX, gapY) {
+    let best = CANDIDATE_GRIDS[0];
+    let bestArea = -1;
+
+    for (let g = 0; g < CANDIDATE_GRIDS.length; g++) {
+      const cols = CANDIDATE_GRIDS[g][0];
+      const rows = CANDIDATE_GRIDS[g][1];
+      const slotW = (innerW - gapX * (cols - 1)) / cols;
+      const slotH = (innerH - gapY * (rows - 1)) / rows;
+      if (slotW <= 12 || slotH <= 12) continue;
+
+      let totalArea = 0;
+      for (let i = 0; i < cardEntries.length; i++) {
+        const entry = cardEntries[i];
+        const ar = entry.photo.w / entry.photo.h;
+        const rad = (Math.abs(entry.angleDeg) * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const maxHByW = (slotW * 0.96) / (ar * cos + sin);
+        const maxHByH = (slotH * 0.96) / (ar * sin + cos);
+        const h = Math.max(10, Math.min(maxHByW, maxHByH));
+        const w = h * ar;
+        totalArea += w * h;
+      }
+
+      if (totalArea > bestArea) {
+        bestArea = totalArea;
+        best = [cols, rows];
+      }
+    }
+
+    return best;
+  }
+
+  // Board geometry & card fitting (guarantees zero overlap & zero scrolling on any viewport)
   function fitCardsToSlots() {
-    if (activeScreen !== 'game') return;
+    if (activeScreen !== 'game' || cardEntries.length === 0) return;
+
+    const cs = getComputedStyle(boardEl);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const gapX = parseFloat(cs.columnGap) || 0;
+    const gapY = parseFloat(cs.rowGap) || 0;
+    const innerW = boardEl.clientWidth - padX;
+    const innerH = boardEl.clientHeight - padY;
+    if (innerW <= 0 || innerH <= 0) return;
+
+    const [cols, rows] = chooseBestGrid(innerW, innerH, gapX, gapY);
+    boardEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    boardEl.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    boardEl.dataset.cols = String(cols);
+    boardEl.dataset.rows = String(rows);
+
+    const slotW = (innerW - gapX * (cols - 1)) / cols;
+    const slotH = (innerH - gapY * (rows - 1)) / rows;
+    if (slotW <= 0 || slotH <= 0) return;
+
     for (let i = 0; i < cardEntries.length; i++) {
       const entry = cardEntries[i];
-      const slot = entry.slot;
       const card = entry.card;
-      const slotW = slot.clientWidth;
-      const slotH = slot.clientHeight;
-      if (slotW <= 0 || slotH <= 0) continue;
 
       const ar = entry.photo.w / entry.photo.h;
       const rad = (Math.abs(entry.angleDeg) * Math.PI) / 180;
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
 
-      const maxHByW = (slotW * 0.88) / (ar * cos + sin);
-      const maxHByH = (slotH * 0.88) / (ar * sin + cos);
-      const h = Math.max(22, Math.floor(Math.min(maxHByW, maxHByH)));
-      const w = Math.max(18, Math.floor(h * ar));
+      const maxHByW = (slotW * 0.96) / (ar * cos + sin);
+      const maxHByH = (slotH * 0.96) / (ar * sin + cos);
+      const h = Math.max(20, Math.floor(Math.min(maxHByW, maxHByH)));
+      const w = Math.max(16, Math.floor(h * ar));
 
       const rotW = w * cos + h * sin;
       const rotH = w * sin + h * cos;
-      const maxJx = Math.max(0, (slotW - rotW) * 0.35);
-      const maxJy = Math.max(0, (slotH - rotH) * 0.35);
+      const maxJx = Math.max(0, (slotW - rotW) * 0.25);
+      const maxJy = Math.max(0, (slotH - rotH) * 0.25);
       const tx = (entry.jx * maxJx).toFixed(1);
       const ty = (entry.jy * maxJy).toFixed(1);
 
@@ -404,7 +462,7 @@
     for (let i = 0; i < shuffled.length; i++) {
       const photo = shuffled[i];
       const sign = rng() < 0.5 ? -1 : 1;
-      const angleDeg = sign * (2.0 + rng() * 7.0); // ±2° to ±9°, never upside down
+      const angleDeg = sign * (1.5 + rng() * 5.0); // ±1.5° to ±6.5°, never upside down
       const jx = rng() * 2 - 1;
       const jy = rng() * 2 - 1;
 
@@ -636,15 +694,6 @@
   restartBtn.addEventListener('click', () => {
     const nextSeed = isCustomSeed ? currentSeedDisplay : generateRandomSeed();
     startGame(nextSeed, isCustomSeed);
-  });
-
-  layoutToggleBtn.addEventListener('click', () => {
-    const compact = document.body.classList.toggle('mobile-compact');
-    layoutToggleBtn.classList.toggle('active', compact);
-    layoutToggleBtn.textContent = compact ? 'Groß' : 'Alle 40';
-    requestAnimationFrame(() => {
-      fitCardsToSlots();
-    });
   });
 
   playAgainBtn.addEventListener('click', () => {
