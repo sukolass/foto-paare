@@ -12,7 +12,7 @@
     <div class="card menu-card">
       <header class="menu-header">
         <h1>Foto-Paare</h1>
-        <p class="subtitle">Finde alle 20 zusammengehörigen Paare auf der Spielfläche. Falscher Klick = +4s Strafe.</p>
+        <p class="subtitle">Finde alle 20 zusammengehörigen Paare auf der Spielfläche. Falscher Klick = 4s Sperre.</p>
       </header>
 
       <section class="menu-section">
@@ -89,7 +89,6 @@
       </div>
       <div class="hud-center">
         <span id="timer-display" class="timer-display">00:00.0</span>
-        <span id="penalty-toast" class="penalty-toast hidden">+4s</span>
         <span id="errors-badge" class="errors-badge hidden">Fehler: 0</span>
       </div>
       <div class="hud-right">
@@ -111,12 +110,12 @@
 
       <dl class="win-stats">
         <div class="stat-row">
-          <dt>Reine Zeit</dt>
-          <dd id="win-raw-time">00:00.0</dd>
+          <dt>Fehler</dt>
+          <dd id="win-errors-info">0</dd>
         </div>
         <div class="stat-row">
-          <dt>Strafe</dt>
-          <dd id="win-penalty-info">0 × 4s = +0s</dd>
+          <dt>Sperrzeit</dt>
+          <dd id="win-penalty-info">0 × 4s = 0s</dd>
         </div>
         <div class="stat-row">
           <dt>Code</dt>
@@ -133,6 +132,14 @@
       </div>
     </div>
   </section>
+
+  <!-- 5. Vollbild-Strafe bei falschem Klick -->
+  <div id="penalty-overlay" class="penalty-overlay hidden" role="alertdialog" aria-modal="true" aria-label="4 Sekunden Strafe">
+    <div class="penalty-box">
+      <div class="penalty-title">Falsch!</div>
+      <div id="penalty-countdown" class="penalty-countdown">4.0 s</div>
+    </div>
+  </div>
 
   <script src="photos.js"></script>
   <script src="app.js"></script>

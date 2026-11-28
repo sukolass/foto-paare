@@ -406,22 +406,6 @@ body {
   color: var(--text-main);
 }
 
-.penalty-toast {
-  background: #fee2e2;
-  color: #b91c1c;
-  border-radius: 999px;
-  padding: 2px 7px;
-  font-size: 0.78rem;
-  font-weight: 800;
-  animation: pop-toast 0.6s ease;
-}
-
-@keyframes pop-toast {
-  0% { transform: scale(0.8); opacity: 0.4; }
-  35% { transform: scale(1.15); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
 .errors-badge {
   font-size: 0.76rem;
   font-weight: 700;
@@ -569,35 +553,10 @@ body {
   border-radius: 2px;
 }
 
-.dark-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.85);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ff6b6b;
-  font-weight: 800;
-  font-size: 1rem;
-  letter-spacing: 0.02em;
-}
-
 .photo-card.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.55), 0 8px 18px rgba(0, 0, 0, 0.26);
   z-index: 10;
-}
-
-.photo-card.wrong-dark {
-  border-color: #ef4444;
-  transform: translate(var(--tx, 0px), var(--ty, 0px)) rotate(var(--rot, 0deg)) scale(0.95);
-}
-
-.photo-card.wrong-dark .dark-overlay {
-  opacity: 1;
 }
 
 .photo-card.matched {
@@ -609,6 +568,40 @@ body {
 .photo-card.gone {
   visibility: hidden;
   pointer-events: none;
+}
+
+/* Full-screen penalty overlay (85% black, blocks all clicks for 4s) */
+.penalty-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  text-align: center;
+  pointer-events: all;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.penalty-box {
+  padding: 20px 28px;
+}
+
+.penalty-title {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #f87171;
+}
+
+.penalty-countdown {
+  font-size: 3.4rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  margin-top: 6px;
 }
 
 /* Win screen */

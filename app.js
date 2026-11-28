@@ -3,8 +3,7 @@
 
   const PHOTOS = window.PHOTOS || [];
   const TOTAL_PAIRS = 20;
-  const PENALTY_MS = 4000;
-  const WRONG_DARK_MS = 850;
+  const PENALTY_LOCK_MS = 4000;
 
   // Screens
   const menuScreen = document.getElementById('menu-screen');
@@ -37,16 +36,19 @@
   const menuBtn = document.getElementById('menu-btn');
   const progressBadge = document.getElementById('progress-badge');
   const timerDisplay = document.getElementById('timer-display');
-  const penaltyToast = document.getElementById('penalty-toast');
   const errorsBadge = document.getElementById('errors-badge');
   const seedBadge = document.getElementById('seed-badge');
   const layoutToggleBtn = document.getElementById('layout-toggle-btn');
   const restartBtn = document.getElementById('restart-btn');
   const boardEl = document.getElementById('board');
 
+  // Penalty overlay
+  const penaltyOverlay = document.getElementById('penalty-overlay');
+  const penaltyCountdownEl = document.getElementById('penalty-countdown');
+
   // Win elements
   const winTotalTimeEl = document.getElementById('win-total-time');
-  const winRawTimeEl = document.getElementById('win-raw-time');
+  const winErrorsInfoEl = document.getElementById('win-errors-info');
   const winPenaltyInfoEl = document.getElementById('win-penalty-info');
   const winSeedValueEl = document.getElementById('win-seed-value');
   const copySeedBtn = document.getElementById('copy-seed-btn');
@@ -157,11 +159,12 @@
   let selectedEntry = null;
   let matchedPairs = 0;
   let errorCount = 0;
-  let penaltyMs = 0;
+  let isPenaltyLocked = false;
+  let penaltyEndPerf = 0;
+  let penaltyTimeoutId = 0;
   let startPerf = 0;
   let rafTimerId = 0;
   let countdownIntervalId = 0;
-  let penaltyToastTimeoutId = 0;
   let winTimeoutId = 0;
   let loadedImagesCount = 0;
 
@@ -327,8 +330,20 @@
   });
   boardResizeObserver.observe(boardEl);
 
+  // Penalty lockout helpers
+  function clearPenaltyLock() {
+    if (penaltyTimeoutId) {
+      clearTimeout(penaltyTimeoutId);
+      penaltyTimeoutId = 0;
+    }
+    isPenaltyLocked = false;
+    penaltyEndPerf = 0;
+    penaltyOverlay.classList.add('hidden');
+  }
+
   // Game lifecycle
   function stopGameLoop() {
+    clearPenaltyLock();
     if (rafTimerId) {
       cancelAnimationFrame(rafTimerId);
       rafTimerId = 0;
@@ -337,16 +352,22 @@
       clearTimeout(winTimeoutId);
       winTimeoutId = 0;
     }
-    if (penaltyToastTimeoutId) {
-      clearTimeout(penaltyToastTimeoutId);
-      penaltyToastTimeoutId = 0;
-    }
   }
 
   function updateHudTimer() {
     if (activeScreen !== 'game') return;
-    const elapsed = (performance.now() - startPerf) + penaltyMs;
-    timerDisplay.textContent = formatElapsed(elapsed);
+    const nowPerf = performance.now();
+    timerDisplay.textContent = formatElapsed(nowPerf - startPerf);
+
+    if (isPenaltyLocked) {
+      const remainingMs = penaltyEndPerf - nowPerf;
+      if (remainingMs <= 0) {
+        clearPenaltyLock();
+      } else {
+        penaltyCountdownEl.textContent = `${(remainingMs / 1000).toFixed(1)} s`;
+      }
+    }
+
     rafTimerId = requestAnimationFrame(updateHudTimer);
   }
 
@@ -359,12 +380,10 @@
     selectedEntry = null;
     matchedPairs = 0;
     errorCount = 0;
-    penaltyMs = 0;
 
     progressBadge.textContent = `0 / ${TOTAL_PAIRS}`;
     errorsBadge.textContent = 'Fehler: 0';
     errorsBadge.classList.add('hidden');
-    penaltyToast.classList.add('hidden');
 
     if (isCustomSeed && currentSeedDisplay) {
       seedBadge.textContent = `Code: ${currentSeedDisplay}`;
@@ -405,12 +424,7 @@
       img.alt = `Foto ${i + 1}`;
       img.draggable = false;
 
-      const overlay = document.createElement('div');
-      overlay.className = 'dark-overlay';
-      overlay.textContent = '+4s';
-
       card.appendChild(img);
-      card.appendChild(overlay);
       slot.appendChild(card);
       fragment.appendChild(slot);
 
@@ -422,7 +436,6 @@
         jx,
         jy,
         matched: false,
-        wrongTimeoutId: 0,
       };
 
       card.addEventListener('click', () => handleCardClick(entry));
@@ -441,23 +454,10 @@
     rafTimerId = requestAnimationFrame(updateHudTimer);
   }
 
-  function triggerPenaltyFeedback(wrongEntry) {
-    penaltyMs += PENALTY_MS;
+  function triggerPenaltyFeedback() {
     errorCount += 1;
-
     errorsBadge.textContent = `Fehler: ${errorCount}`;
     errorsBadge.classList.remove('hidden');
-
-    penaltyToast.classList.remove('hidden');
-    penaltyToast.style.animation = 'none';
-    // Force reflow so animation retriggers
-    void penaltyToast.offsetWidth;
-    penaltyToast.style.animation = '';
-
-    if (penaltyToastTimeoutId) clearTimeout(penaltyToastTimeoutId);
-    penaltyToastTimeoutId = setTimeout(() => {
-      penaltyToast.classList.add('hidden');
-    }, 1000);
 
     if (navigator.vibrate) {
       try {
@@ -467,20 +467,20 @@
       }
     }
 
-    if (wrongEntry.wrongTimeoutId) {
-      clearTimeout(wrongEntry.wrongTimeoutId);
+    if (penaltyTimeoutId) {
+      clearTimeout(penaltyTimeoutId);
     }
-    wrongEntry.card.classList.add('wrong-dark');
-    wrongEntry.wrongTimeoutId = setTimeout(() => {
-      wrongEntry.card.classList.remove('wrong-dark');
-      wrongEntry.wrongTimeoutId = 0;
-    }, WRONG_DARK_MS);
+    isPenaltyLocked = true;
+    penaltyEndPerf = performance.now() + PENALTY_LOCK_MS;
+    penaltyCountdownEl.textContent = '4.0 s';
+    penaltyOverlay.classList.remove('hidden');
+    penaltyTimeoutId = setTimeout(clearPenaltyLock, PENALTY_LOCK_MS);
   }
 
   function handleCardClick(entry) {
     if (activeScreen !== 'game') return;
+    if (isPenaltyLocked) return;
     if (entry.matched) return;
-    if (entry.card.classList.contains('wrong-dark')) return;
 
     // Deselect if clicking same selected card
     if (selectedEntry === entry) {
@@ -516,25 +516,24 @@
       }, 260);
 
       if (matchedPairs === TOTAL_PAIRS) {
-        const rawMs = performance.now() - startPerf;
-        const totalMs = rawMs + penaltyMs;
+        const totalMs = performance.now() - startPerf;
         cancelAnimationFrame(rafTimerId);
         rafTimerId = 0;
         timerDisplay.textContent = formatElapsed(totalMs);
 
         winTimeoutId = setTimeout(() => {
-          showWinScreen(rawMs, totalMs);
+          showWinScreen(totalMs);
         }, 320);
       }
     } else {
-      triggerPenaltyFeedback(second);
+      triggerPenaltyFeedback();
     }
   }
 
-  function showWinScreen(rawMs, totalMs) {
+  function showWinScreen(totalMs) {
     winTotalTimeEl.textContent = formatElapsed(totalMs);
-    winRawTimeEl.textContent = formatElapsed(rawMs);
-    winPenaltyInfoEl.textContent = `${errorCount} × 4s = +${errorCount * 4}s`;
+    winErrorsInfoEl.textContent = String(errorCount);
+    winPenaltyInfoEl.textContent = `${errorCount} × 4s = ${errorCount * 4}s`;
 
     if (isCustomSeed && currentSeedDisplay) {
       winSeedValueEl.textContent = currentSeedDisplay;
@@ -549,6 +548,14 @@
   }
 
   // Event listeners
+  boardEl.addEventListener('click', (e) => {
+    if (activeScreen !== 'game' || isPenaltyLocked || !selectedEntry) return;
+    if (!e.target.closest('.photo-card')) {
+      selectedEntry.card.classList.remove('selected');
+      selectedEntry = null;
+    }
+  });
+
   quickStartBtn.addEventListener('click', () => {
     startGame(generateRandomSeed(), false);
   });
